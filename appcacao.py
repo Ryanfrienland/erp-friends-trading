@@ -35,7 +35,8 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded"
 )
-
+from fcc_theme import appliquer_theme
+appliquer_theme()
 # =========================================================
 # 🎨 DESIGN SYSTEM FCC — REFONTE VISUELLE GLOBALE
 # Cette couche ne modifie aucune règle métier ni requête SQL.
