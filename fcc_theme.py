@@ -41,14 +41,14 @@ _IMPORT = "@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;
 # ----------------------------------------------------------------------------
 _CSS = """
 /* ===== Base ===== */
-.stApp, .stApp * {
+.stApp, .stApp *:not([data-testid="stIconMaterial"]):not([class*="material-symbols"]):not([class*="material-icons"]):not([class*="Material"]) {
     font-family: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
 }
 .stApp, [data-testid="stAppViewContainer"], [data-testid="stAppViewContainer"] > .main {
     background: var(--bg) !important;
     color: var(--ink);
 }
-[data-testid="stHeader"] { background: transparent !important; }
+[data-testid="stHeader"] { background: var(--bg) !important; }
 #MainMenu, footer, .stDeployButton { visibility: hidden !important; }
 .block-container {
     max-width: 1400px !important;
@@ -104,23 +104,41 @@ hr { border: 0 !important; border-top: 1px solid var(--line) !important; margin:
 .stDownloadButton > button[kind="primary"] p { color: #FFFFFF !important; }
 
 /* ===== Champs de saisie ===== */
-[data-testid="stTextInput"] input, [data-testid="stNumberInput"] input,
-[data-testid="stTextArea"] textarea, [data-testid="stDateInput"] input {
+[data-baseweb="input"], [data-baseweb="base-input"], [data-baseweb="textarea"],
+[data-testid="stSelectbox"] [data-baseweb="select"] > div, [data-testid="stMultiSelect"] [data-baseweb="select"] > div,
+[data-testid="stDateInput"] [data-baseweb="input"] {
     border-radius: 8px !important;
     border: 1px solid #D5D8DD !important;
     background: var(--surface) !important;
-    color: var(--ink) !important;
     box-shadow: none !important;
 }
-[data-testid="stSelectbox"] [data-baseweb="select"] > div, [data-testid="stMultiSelect"] [data-baseweb="select"] > div {
-    border-radius: 8px !important;
-    border: 1px solid #D5D8DD !important;
-    background: var(--surface) !important;
+[data-baseweb="base-input"] { border: 0 !important; }
+[data-testid="stTextInput"] input, [data-testid="stNumberInput"] input,
+[data-testid="stTextArea"] textarea, [data-testid="stDateInput"] input {
+    border: 0 !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    color: var(--ink) !important;
 }
-[data-testid="stTextInput"] input:focus, [data-testid="stNumberInput"] input:focus,
-[data-testid="stTextArea"] textarea:focus, [data-testid="stDateInput"] input:focus {
+[data-baseweb="input"]:focus-within, [data-baseweb="textarea"]:focus-within,
+[data-testid="stSelectbox"] [data-baseweb="select"]:focus-within > div {
     border-color: var(--accent) !important;
     box-shadow: 0 0 0 3px rgba(91, 58, 41, .12) !important;
+}
+[data-baseweb="input"]:has(input:disabled), [data-baseweb="textarea"]:has(textarea:disabled) {
+    background: #F3F4F6 !important;
+}
+input:disabled, textarea:disabled {
+    -webkit-text-fill-color: #6B7280 !important;
+    color: #6B7280 !important;
+}
+[data-baseweb="tag"] {
+    background: var(--accent-tint) !important;
+    border-radius: 6px !important;
+}
+[data-baseweb="tag"], [data-baseweb="tag"] span, [data-baseweb="tag"] svg {
+    color: var(--accent) !important;
+    fill: var(--accent) !important;
 }
 [data-testid="stWidgetLabel"] p, .stTextInput label, .stNumberInput label, .stSelectbox label {
     font-size: .82rem !important;
@@ -319,9 +337,21 @@ section[data-testid="stSidebar"] [class*="st-key-fcc_nav_container"] [data-testi
     font-weight: 500 !important;
     box-shadow: none !important;
 }
+section[data-testid="stSidebar"] [class*="st-key-fcc_nav_container"] [data-testid="stButton"] button {
+    display: flex !important;
+    justify-content: flex-start !important;
+    text-align: left !important;
+}
+section[data-testid="stSidebar"] [class*="st-key-fcc_nav_container"] [data-testid="stButton"] button > div,
+section[data-testid="stSidebar"] [class*="st-key-fcc_nav_container"] [data-testid="stButton"] button [data-testid="stMarkdownContainer"] {
+    width: 100% !important;
+    justify-content: flex-start !important;
+    text-align: left !important;
+}
 section[data-testid="stSidebar"] [class*="st-key-fcc_nav_container"] [data-testid="stButton"] button p {
     color: inherit !important;
     font-weight: inherit !important;
+    text-align: left !important;
 }
 section[data-testid="stSidebar"] [class*="st-key-fcc_nav_container"] [data-testid="stButton"] button:hover {
     background: #F3F4F6 !important;
