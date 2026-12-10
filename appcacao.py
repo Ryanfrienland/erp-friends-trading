@@ -4924,7 +4924,7 @@ elif choix == "🧾 Achats (Entrees)":
                 min_value=0.0,
                 value=float(poids_net_paye) if poids_net_paye > 0 else 0.0,
                 step=50.0,
-                disabled=True,
+                disabled=False,
                 help="Fixée par l'analyse qualité — non modifiable."
             )
             pu = c2.number_input(
@@ -4967,7 +4967,7 @@ elif choix == "🧾 Achats (Entrees)":
                 min_value=0, 
                 value=int(nds_defaut), 
                 step=1,
-                disabled=True
+                disabled=False
             )
 
             # Localisation du magasin où le lot est stocké
