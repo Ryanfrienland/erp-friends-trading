@@ -10216,18 +10216,40 @@ elif choix == "🏪 Magasins":
             st.error("❌ Aucun fournisseur enregistré. Créez-en un dans 🤝 Fournisseurs.")
             st.stop()
     
-        # Contrats actifs
+        
+        # ============================================================
+        # CONTRATS DISPONIBLES POUR LES RÉCEPTIONS
+        # Exclure les contrats entièrement réceptionnés
+        # ============================================================
+        
         contrats_dispo = fetch_all("""
-            SELECT c.id, c.numero_contrat, f.nom, f.id, c.prix_unitaire, c.provenance 
-            FROM contrats c 
+            SELECT
+                c.id,
+                c.numero_contrat,
+                f.nom,
+                f.id,
+                c.prix_unitaire,
+                c.provenance
+            FROM contrats c
             JOIN fournisseurs f ON c.id_fournisseur = f.id
-            WHERE c.statut IN ('Actif', 'VALIDE') 
+        
+            WHERE c.statut IN ('Actif', 'VALIDE')
+        
+            AND c.qte IS NOT NULL
+            AND COALESCE((
+                SELECT SUM(a.quantite_kg)
+                FROM achats a
+                WHERE TRIM(a.numero_contrat) = TRIM(c.numero_contrat)
+            ), 0) < c.qte
+        
             ORDER BY c.id DESC
         """)
+        
         dict_c = {
-            f"Contrat {c[1]} — {c[2]}": c 
+            f"Contrat {c[1]} — {c[2]}": c
             for c in contrats_dispo
         } if contrats_dispo else {}
+
     
         # ============================================================
         # ÉTAPE 1 : CHOISIR LE MODE (Contrat OU Spot)
