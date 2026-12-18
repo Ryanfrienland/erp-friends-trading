@@ -10218,12 +10218,6 @@ elif choix == "🏪 Magasins":
     
         
         # ============================================================
-        
-        # ============================================================
-        # CONTRATS DISPONIBLES POUR LES RÉCEPTIONS
-        # Exclure les contrats dont la quantité est entièrement reçue
-        # ============================================================
-        
         contrats_dispo = fetch_all("""
             SELECT
                 c.id,
@@ -10233,14 +10227,15 @@ elif choix == "🏪 Magasins":
                 c.prix_unitaire,
                 c.provenance
             FROM contrats c
-            JOIN fournisseurs f ON c.id_fournisseur = f.id
-        
+            JOIN fournisseurs f ON f.id = c.id_fournisseur
             WHERE c.statut IN ('Actif', 'VALIDE')
         
             AND COALESCE((
                 SELECT SUM(a.quantite_kg)
                 FROM achats a
-                WHERE TRIM(a.numero_contrat) = TRIM(c.numero_contrat)
+                WHERE a.id_contrat = c.id
+                   OR TRIM(COALESCE(a.numero_contrat, ''))
+                      = TRIM(c.numero_contrat)
             ), 0) < COALESCE(c.quantite_prevue, 0)
         
             ORDER BY c.id DESC
@@ -10250,6 +10245,7 @@ elif choix == "🏪 Magasins":
             f"Contrat {c[1]} — {c[2]}": c
             for c in contrats_dispo
         } if contrats_dispo else {}
+        
 
 
     
@@ -10451,14 +10447,14 @@ elif choix == "🏪 Magasins":
                             if choix_lot == "✨ Ouvrir un NOUVEAU lot" or mode_reception == "🛒 Réception sans contrat (Spot)":
                                 cur.execute("""
                                     INSERT INTO achats 
-                                    (date, numero_de_lot, id_fournisseur, numero_contrat, 
+                                    (date, numero_de_lot, id_fournisseur, id_contrat, numero_contrat, 
                                      poids_brut, poids_net, nombre_de_sacs, quantite_kg, 
                                      statut, numero_br)
-                                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 
+                                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 
                                             'En attente de facturation', %s)
                                     RETURNING id
                                 """, (
-                                    date_reception, num_lot_final, id_f, ncc,
+                                    date_reception, num_lot_final, id_f, id_du_contrat, ncc,
                                     p_brut, p_net, n_sacs, p_net, num_br_genere
                                 ))
                                 id_achat = cur.fetchone()[0]
