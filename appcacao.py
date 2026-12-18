@@ -5424,7 +5424,8 @@ elif choix == "🧾 Achats (Entrees)":
                             f"✅ Paiement de {montant_regle:,.0f} FCFA enregistré ! "
                             f"Reste dû : {nouveau_reste:,.0f} FCFA. "
                             f"Le document (réf. {ref_reglement}) a été soumis à la Direction pour validation."
-                        ) st.rerun()
+                        )
+                        st.rerun()
 
     # ==========================================
     # TAB 1 : FACTURATION D'UN BR
