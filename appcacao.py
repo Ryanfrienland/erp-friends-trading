@@ -4761,474 +4761,7 @@ elif choix == "🧾 Achats (Entrees)":
         "💸 Règlement des Dettes"
     ])
 
-    # ==========================================
-    # TAB 1 : FACTURATION D'UN BR
-    # ==========================================
-    with tab1:
-        st.markdown("### 🛠️ Facturation d'un Bon de Réception")
-
-        st.info(
-            "💡 **Workflow normal :**\n"
-            "1. Le camion arrive → **🏪 Magasins → 📥 RÉCEPTION (BR)**\n"
-            "2. L'échantillon est analysé → **🧪 Unité d'Analyse**\n"
-            "3. **Ici** → vous facturez le lot analysé\n\n"
-            "❓ **Aucun BR disponible ?** Allez d'abord réceptionner le camion dans "
-            "**🏪 Magasins → 📥 RÉCEPTION (BR)**."
-        )
-
-        # ============================================================
-        # RÉCUPÉRATION DES BR EN ATTENTE
-        # ============================================================
-        br_en_attente = fetch_all("""
-            SELECT 
-                a.id, a.numero_de_lot, f.nom, a.quantite_kg, a.date, 
-                a.numero_contrat, a.poids_brut, a.poids_net, a.nombre_de_sacs, 
-                a.id_fournisseur, a.poids_net_paye, a.numero_br
-            FROM achats a 
-            JOIN fournisseurs f ON a.id_fournisseur = f.id
-            WHERE a.statut = 'En attente de facturation' 
-            ORDER BY a.id DESC
-        """)
-
-        if not br_en_attente:
-            st.success("🎉 Aucun BR en attente de facturation. Tous les lots reçus sont facturés.")
-            st.markdown(
-                """
-                ### 📥 Prochaine étape
-                Rendez-vous dans **🏪 Magasins → 📥 RÉCEPTION (BR)** 
-                pour enregistrer l'arrivée d'un camion de cacao.
-                """
-            )
-            st.stop()
-
-        # ============================================================
-        # SÉLECTION DU BR
-        # ============================================================
-        dict_br = {
-            f"BR {b[11] or 'N/A'} | Lot {b[1]} | {b[2]} | {b[3]:,.0f} kg "
-            f"(Reçu le {b[4]}) | Contrat: {b[5] or 'Spot'}": b
-            for b in br_en_attente
-        }
-
-        with st.container(border=True):
-            br_selectionne = st.selectbox(
-                "📋 Sélectionner le BR à facturer *", 
-                list(dict_br.keys())
-            )
-            infos_br = dict_br[br_selectionne]
-            (
-                id_achat_br, num_lot_valeur, nom_f, qte_defaut, date_br, 
-                ncc, pb_defaut, pn_defaut, nds_defaut, id_f, poids_net_paye, num_br
-            ) = infos_br
-
-        # ============================================================
-        # ANALYSE QUALITÉ
-        # ============================================================
-        analyse_existe = False
-        analyse_data = None
-
-        row_analyse = fetch_one("""
-            SELECT 
-                aq.taux_humidite, aq.taux_debris_tamisage, aq.taux_corps_etrangers,
-                aq.taux_feves_plates, aq.feves_moisies_pct, aq.feves_ardoisees_pct,
-                aq.feves_mitees_pct, aq.feves_germees_pct, aq.taux_crabots,
-                aq.taux_feves_brisees, aq.taux_fragments_coques,
-                a.poids_net_paye, aq.statut_qualite
-            FROM analyses_qualite aq
-            JOIN achats a ON aq.id_achat = a.id
-            WHERE aq.id_achat = %s
-        """, (id_achat_br,))
-
-        if row_analyse:
-            analyse_existe = True
-            analyse_data = {
-                "humidite": row_analyse[0],
-                "debris": row_analyse[1],
-                "etrangers": row_analyse[2],
-                "plates": row_analyse[3],
-                "moisies": row_analyse[4],
-                "ardoises": row_analyse[5],
-                "mitees": row_analyse[6],
-                "germees": row_analyse[7],
-                "crabots": row_analyse[8],
-                "brisees": row_analyse[9],
-                "frag": row_analyse[10],
-                "poids_net_paye": row_analyse[11],
-                "statut_qualite": row_analyse[12],
-            }
-            poids_net_paye = row_analyse[11] if row_analyse[11] else pn_defaut
-
-        if not analyse_existe:
-            st.warning(
-                "⚠️ **Ce lot n'a pas encore été analysé.** "
-                "La facturation est impossible sans analyse qualité."
-            )
-            st.info(
-                "👉 Rendez-vous dans **🏪 Magasins → 🧪 UNITÉ D'ANALYSE** "
-                "pour saisir les résultats d'analyse de ce lot."
-            )
-            st.stop()
-
-        # Affichage du résumé analyse
-        with st.container(border=True):
-            st.success(
-                f"✅ **Analyse qualité effectuée** — "
-                f"Statut : **{analyse_data['statut_qualite']}**"
-            )
-
-            with st.expander("📊 Détail des réfractions appliquées", expanded=False):
-                cols = st.columns(4)
-                cols[0].metric("Humidité", f"{analyse_data['humidite']:.1f} %")
-                cols[1].metric("Débris tamisage", f"{analyse_data['debris']:.1f} %")
-                cols[2].metric("Corps étrangers", f"{analyse_data['etrangers']:.1f} %")
-                cols[3].metric("Fèves plates", f"{analyse_data['plates']:.1f} %")
-
-                cols[0].metric("Moisissures", f"{analyse_data['moisies']:.1f} %")
-                cols[1].metric("Ardoises", f"{analyse_data['ardoises']:.1f} %")
-                cols[2].metric(
-                    "Autres défauts",
-                    f"{analyse_data['mitees'] + analyse_data['germees'] + analyse_data['crabots'] + analyse_data['brisees'] + analyse_data['frag']:.1f} %"
-                )
-                cols[3].metric(
-                    "⚖️ Poids net payable",
-                    f"{poids_net_paye:,.2f} kg"
-                )
-
-        # ============================================================
-        # RÉCUPÉRATION DU PRIX CONTRAT (si applicable)
-        # ============================================================
-        pu_contrat_par_defaut = 0.0
-        if ncc and ncc != "ACHAT-SPOT":
-            row_c = fetch_one(
-                "SELECT prix_unitaire FROM contrats WHERE numero_contrat = %s",
-                (ncc,)
-            )
-            if row_c:
-                pu_contrat_par_defaut = float(row_c[0])
-                st.info(
-                    f"🔗 **Contrat {ncc}** : Prix unitaire verrouillé à "
-                    f"**{pu_contrat_par_defaut:,.0f} FCFA/kg**."
-                )
-        else:
-            st.info("🛒 **Achat spot** : Saisissez librement le prix unitaire ci-dessous.")
-
-        # ============================================================
-        # FORMULAIRE DE FACTURATION
-        # ============================================================
-        with st.form("form_facturation_br", clear_on_submit=False):
-            st.subheader("💵 Informations Financières")
-
-            c1, c2, c3, c4 = st.columns(4)
-            qte = c1.number_input(
-                "Qté Nette à facturer (kg) *",
-                min_value=0.0,
-                value=float(poids_net_paye) if poids_net_paye > 0 else 0.0,
-                step=50.0,
-                disabled=False,
-                help="Fixée par l'analyse qualité — non modifiable."
-            )
-            pu = c2.number_input(
-                "Prix Unitaire (FCFA) *",
-                min_value=0.0,
-                value=float(pu_contrat_par_defaut),
-                step=50.0,
-                disabled=(ncc != "ACHAT-SPOT" and pu_contrat_par_defaut > 0),
-                help="Verrouillé si contrat lié."
-            )
-            statut = c3.selectbox("Statut Paiement", ["Paye", "Avance", "Non Paye"])
-            avance_saisie = c4.number_input(
-                "Montant Versé (Si Avance)", 
-                min_value=0.0, 
-                step=5000.0
-            )
-
-            st.markdown("---")
-            st.subheader("📉 Frais & Déductions")
-            f1, f2 = st.columns(2)
-            montant_deduction = f1.number_input(
-                "Montant à déduire (FCFA)", 
-                min_value=0.0, 
-                step=1000.0,
-                help="Transport, Décote qualité, etc."
-            )
-            motif_deduction = f2.text_input(
-                "Motif détaillé", 
-                placeholder="Ex: Décote humidité > 8%..."
-            )
-
-            st.markdown("---")
-            st.subheader("📦 Logistique & Stockage")
-            d1, d2, d3, d4 = st.columns(4)
-            ndl = d1.text_input("Numéro de Lot", value=num_lot_valeur, disabled=True)
-            pb = d2.text_input("Poids Brut (kg)", value=str(pb_defaut), disabled=True)
-            pn = d3.text_input("Poids Net (kg)", value=str(pn_defaut), disabled=True)
-            nds = d4.number_input(
-                "Nombre de Sacs", 
-                min_value=0, 
-                value=int(nds_defaut), 
-                step=1,
-                disabled=False
-            )
-
-            # Localisation du magasin où le lot est stocké
-            mag_associe = fetch_one("""
-                SELECT magasin_destination FROM stock 
-                WHERE id_achat = %s AND type = 'Entrée'
-                ORDER BY id DESC LIMIT 1
-            """, (id_achat_br,))
-            magasin_stock = mag_associe[0] if mag_associe else "Non identifié"
-            st.caption(f"🏪 Magasin de stockage : **{magasin_stock}**")
-
-            st.markdown("<br>", unsafe_allow_html=True)
-            submitted = st.form_submit_button(
-                "💰 Valider la Facturation", 
-                type="primary", 
-                use_container_width=True
-            )
-
-            if submitted:
-                total_brut = qte * pu
-                total_net = total_brut - montant_deduction
-
-                if qte <= 0:
-                    st.error("❌ Quantité invalide.")
-                elif pu <= 0:
-                    st.error("❌ Le prix unitaire doit être supérieur à 0.")
-                elif statut == "Avance" and (avance_saisie <= 0 or avance_saisie >= total_net):
-                    st.error("❌ L'avance versée doit être strictement comprise entre 0 et le net à payer.")
-                else:
-                    empreinte_achat = f"{nom_f}_{qte}_{pu}_{ndl}"
-                    if st.session_state.dernier_achat_traite == empreinte_achat:
-                        st.warning("⚠️ Double soumission détectée.")
-                    else:
-                        mt_avance = (
-                            total_net if statut == "Paye" 
-                            else (0.0 if statut == "Non Paye" else avance_saisie)
-                        )
-                        date_now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-                        try:
-                            with conn.cursor() as cur:
-                                # Mise à jour de l'achat : on passe de "En attente de facturation" 
-                                # au statut de paiement
-                                cur.execute("""
-                                    UPDATE achats
-                                    SET date = %s, quantite_kg = %s, prix_unitaire = %s, 
-                                        total = %s, statut = %s, montant_avance = %s,
-                                        deductions = %s, libelle_deductions = %s, 
-                                        poids_net_paye = %s
-                                    WHERE id = %s
-                                """, (
-                                    date_now, qte, pu, total_net, statut, mt_avance,
-                                    montant_deduction, motif_deduction, 
-                                    qte, id_achat_br
-                                ))
-
-                                # Mise à jour du stock (quantité nette payable)
-                                cur.execute("""
-                                    UPDATE stock
-                                    SET quantite_kg = %s
-                                    WHERE id_achat = %s AND type = 'Entrée'
-                                """, (qte, id_achat_br))
-                                conn.commit()
-
-                            if 'get_stock_actuel' in globals():
-                                get_stock_actuel.clear()
-
-                            log_action(
-                                f"Facturation lot {ndl} (BR {num_br}) — "
-                                f"{total_net:,.0f} FCFA — Statut: {statut}"
-                            )
-                            st.session_state.dernier_achat_traite = empreinte_achat
-                            st.success(
-                                f"✅ Lot **{ndl}** facturé ! "
-                                f"Reste à payer : **{total_net - mt_avance:,.0f} FCFA**"
-                            )
-
-                            # ============================================================
-                            # DÉTECTION PRÉFINANCEMENT
-                            # ============================================================
-                            if id_f:
-                                _contrat_achat = ncc if ncc and ncc != "ACHAT-SPOT" else None
-
-                                prefins_dispo = fetch_all("""
-                                    SELECT pf.id, pf.reference, pf.numero_contrat,
-                                           pf.montant_verse - COALESCE(SUM(ip.montant_impute), 0) AS solde
-                                    FROM prefinancements_fournisseurs pf
-                                    LEFT JOIN imputations_prefinancements ip 
-                                        ON ip.id_prefinancement = pf.id
-                                    WHERE pf.id_fournisseur = %s
-                                      AND pf.statut IN ('VERSE', 'PARTIELLEMENT_RECUPERE')
-                                      AND (
-                                          pf.numero_contrat IS NULL
-                                          OR pf.numero_contrat = %s
-                                      )
-                                    GROUP BY pf.id
-                                    HAVING pf.montant_verse - COALESCE(SUM(ip.montant_impute), 0) > 0.01
-                                    ORDER BY 
-                                        CASE 
-                                            WHEN pf.numero_contrat = %s THEN 0
-                                            WHEN pf.numero_contrat IS NULL THEN 1
-                                            ELSE 2
-                                        END,
-                                        pf.date_creation ASC
-                                """, (id_f, _contrat_achat or "", _contrat_achat or ""))
-
-                                if prefins_dispo:
-                                    st.session_state["pre_fin_proposition"] = {
-                                        "id_achat": id_achat_br,
-                                        "total_achat": total_net,
-                                        "fourn_nom": nom_f,
-                                        "contrat_achat": _contrat_achat,
-                                        "prefins": prefins_dispo,
-                                    }
-
-                            st.rerun()
-
-                        except Exception as e:
-                            conn.rollback()
-                            st.error(f"❌ Erreur critique : {e}")
-
-        # ============================================================
-        # DÉTECTION AUTOMATIQUE DE PRÉFINANCEMENT
-        # ============================================================
-        prop = st.session_state.get("pre_fin_proposition")
-        if prop:
-            with st.container(border=True):
-                st.markdown("### 💰 Préfinancement détecté pour ce fournisseur")
-
-                if prop.get('contrat_achat'):
-                    st.info(
-                        f"Le fournisseur **{prop['fourn_nom']}** dispose d'avance(s) "
-                        f"utilisable(s) pour cet achat rattaché au contrat "
-                        f"**{prop['contrat_achat']}**."
-                    )
-                else:
-                    st.info(
-                        f"Le fournisseur **{prop['fourn_nom']}** dispose d'avance(s) "
-                        f"utilisable(s) pour cet **achat spot** (sans contrat)."
-                    )
-
-                c_achat, c_prefin = st.columns(2)
-                with c_achat:
-                    st.metric("Montant à imputer", f"{prop['total_achat']:,.0f} FCFA")
-                with c_prefin:
-                    st.metric("Préfinancements compatibles", f"{len(prop['prefins'])}")
-
-                options_prefin = {}
-                for p in prop['prefins']:
-                    id_pf_p, ref_pf, contrat_pf, solde_pf = p
-                    if contrat_pf == prop.get('contrat_achat'):
-                        badge = "✅ Même contrat"
-                    elif contrat_pf is None:
-                        badge = "🌐 Avance générale"
-                    else:
-                        badge = f"📄 Contrat {contrat_pf}"
-
-                    lbl = f"{ref_pf} — {float(solde_pf):,.0f} FCFA ({badge})"
-                    options_prefin[lbl] = p
-
-                choix_pf_lbl = st.selectbox(
-                    "Sélectionner le préfinancement",
-                    list(options_prefin.keys()),
-                    key="pre_fin_choice"
-                )
-                pf = options_prefin[choix_pf_lbl]
-                id_pref = pf[0]
-                solde_pf = float(pf[3])
-                contrat_pf = pf[2]
-
-                mt_a_imputer = st.number_input(
-                    "Montant à imputer *",
-                    min_value=0.0,
-                    max_value=float(min(solde_pf, prop['total_achat'])),
-                    value=float(min(solde_pf, prop['total_achat'])),
-                    step=10000.0,
-                    key="pre_fin_montant"
-                )
-
-                col_ok, col_no = st.columns(2)
-                with col_ok:
-                    if st.button(
-                        "✅ Confirmer l'imputation", 
-                        type="primary", 
-                        use_container_width=True, 
-                        key="btn_imput_conf"
-                    ):
-                        try:
-                            ref_mvt = f"MVT-IMP-{id_pref}-{prop['id_achat']}-{datetime.now().strftime('%Y%m%d%H%M%S')}"
-                            comment_auto = "Imputation auto après facturation"
-                            if prop.get('contrat_achat'):
-                                comment_auto += f" (Contrat {prop['contrat_achat']})"
-
-                            with conn.cursor() as cur:
-                                cur.execute("""
-                                    INSERT INTO imputations_prefinancements
-                                    (id_prefinancement, id_achat, montant_impute)
-                                    VALUES (%s,%s,%s)
-                                """, (id_pref, prop['id_achat'], mt_a_imputer))
-                                cur.execute("""
-                                    INSERT INTO mouvements_prefinancements
-                                    (id_prefinancement, type_mouvement, montant, 
-                                     reference_operation, id_achat, commentaire)
-                                    VALUES (%s,'IMPUTATION',%s,%s,%s,%s)
-                                """, (
-                                    id_pref, mt_a_imputer, ref_mvt, 
-                                    prop['id_achat'], comment_auto
-                                ))
-                                conn.commit()
-
-                            # Mise à jour du statut du préfinancement
-                            with conn.cursor() as cur:
-                                cur.execute("""
-                                    SELECT pf.montant_verse, COALESCE(SUM(ip.montant_impute), 0)
-                                    FROM prefinancements_fournisseurs pf
-                                    LEFT JOIN imputations_prefinancements ip 
-                                        ON ip.id_prefinancement = pf.id
-                                    WHERE pf.id = %s
-                                    GROUP BY pf.id, pf.montant_verse
-                                """, (id_pref,))
-                                row_s = cur.fetchone()
-                                if row_s:
-                                    verse = float(row_s[0] or 0)
-                                    impute = float(row_s[1] or 0)
-                                    if impute >= verse - 0.01:
-                                        new_st = 'SOLDE'
-                                    elif impute > 0:
-                                        new_st = 'PARTIELLEMENT_RECUPERE'
-                                    else:
-                                        new_st = 'VERSE'
-                                    cur.execute(
-                                        "UPDATE prefinancements_fournisseurs "
-                                        "SET statut=%s WHERE id=%s",
-                                        (new_st, id_pref)
-                                    )
-                                    conn.commit()
-
-                            st.success(
-                                f"✅ {mt_a_imputer:,.0f} FCFA imputés sur le préfinancement."
-                            )
-                            log_action(
-                                f"Imputation auto {mt_a_imputer:,.0f} FCFA — "
-                                f"achat #{prop['id_achat']} sur préfinancement #{id_pref}"
-                            )
-                            st.session_state.pop("pre_fin_proposition", None)
-                            st.balloons()
-                            st.rerun()
-                        except Exception as e:
-                            conn.rollback()
-                            st.error(f"❌ Erreur d'imputation : {e}")
-
-                with col_no:
-                    if st.button(
-                        "⏭️ Ignorer pour cette fois", 
-                        use_container_width=True, 
-                        key="btn_imput_skip"
-                    ):
-                        st.session_state.pop("pre_fin_proposition", None)
-                        st.rerun()
-
-
+    
     # ==========================================
     # TAB 2 : HISTORIQUE GÉNÉRAL
     # ==========================================
@@ -5707,192 +5240,659 @@ elif choix == "🧾 Achats (Entrees)":
                                         )   
                                 except Exception as e:
                                     st.error(f"❌ Erreur de génération : {e}")               
-        # ==========================================
-        # TAB 3 : RÈGLEMENT DES DETTES
-        # ==========================================
-        with tab3:
-            st.markdown("### 💸 Guichet de Règlement des Dettes")
-    
-            achats_dettes = fetch_all("""
-                SELECT 
-                    a.id, 
-                    f.nom AS fournisseur, 
-                    a.numero_de_lot, 
-                    a.total, 
-                    COALESCE(a.montant_avance, 0) AS montant_avance,
-                    (a.total 
-                     - COALESCE(a.montant_avance, 0)
-                     - COALESCE((SELECT SUM(montant_impute) 
-                                 FROM imputations_prefinancements 
-                                 WHERE id_achat = a.id), 0)
-                    ) AS reste_a_payer, 
-                    a.numero_contrat
-                FROM achats a 
-                JOIN fournisseurs f ON a.id_fournisseur = f.id
-                WHERE (a.total 
-                       - COALESCE(a.montant_avance, 0)
-                       - COALESCE((SELECT SUM(montant_impute) 
-                                   FROM imputations_prefinancements 
-                                   WHERE id_achat = a.id), 0)
-                      ) > 0.01 
-                  AND a.statut != 'En attente de facturation'
-                ORDER BY a.id DESC
-            """)
-    
-            if not achats_dettes:
-                st.success("🎉 Excellente nouvelle ! Aucun reste à payer en attente.")
-            else:
-                dict_dettes = {
-                    f"Lot: {d[2]} | {d[1]} | Reste: {d[5]:,.0f} FCFA": d 
-                    for d in achats_dettes
-                }
-    
-                with st.form("form_reglement_dette", clear_on_submit=True):
-                    dette_selectionnee = st.selectbox(
-                        "Sélectionner la dette à solder *", 
-                        list(dict_dettes.keys())
-                    )
-                    infos_dette = dict_dettes[dette_selectionnee]
-    
-                    id_achat              = infos_dette[0]
-                    fourn_nom             = infos_dette[1]
-                    lot_concerne          = infos_dette[2]
-                    total_net_dette       = float(infos_dette[3] or 0.0)
-                    avance_actuelle       = float(infos_dette[4] or 0.0)
-                    reste_a_payer_actuel  = float(infos_dette[5] or 0.0)
-    
-                    # ---------------------------------------------------------
-                    # Récupérer les imputations préfinancement AVANT l'affichage
-                    # (pour afficher une situation comptable cohérente)
-                    # ---------------------------------------------------------
-                    imputations_pref = fetch_one("""
-                        SELECT COALESCE(SUM(montant_impute), 0)
-                        FROM imputations_prefinancements
-                        WHERE id_achat = %s
-                    """, (id_achat,))
-                    total_impute_pref = float(imputations_pref[0] or 0) if imputations_pref else 0.0
-                    deja_couvert = avance_actuelle + total_impute_pref
-    
-                    st.markdown("---")
-                    m1, m2, m3 = st.columns(3)
-                    m1.metric("Total Facturé", f"{total_net_dette:,.0f} F")
-                    m2.metric(
-                        "Déjà couvert",
-                        f"{deja_couvert:,.0f} F",
-                        delta=(
-                            f"dont {total_impute_pref:,.0f} F d'avances"
-                            if total_impute_pref > 0 else None
-                        ),
-                        delta_color="off"
-                    )
-                    m3.metric(
-                        "Reste à Payer",
-                        f"{reste_a_payer_actuel:,.0f} F",
-                        delta="- Dette",
-                        delta_color="inverse"
-                    )
-                    st.markdown("---")
-    
-                    c_pay1, c_pay2 = st.columns(2)
-                    montant_regle = c_pay1.number_input(
-                        "Nouveau montant à verser (FCFA) *",
-                        min_value=0.0,
-                        max_value=float(reste_a_payer_actuel),
-                        step=5000.0
-                    )
-                    date_reglement = c_pay2.date_input("Date d'opération", value=date.today())
-    
-                    # ---------------------------------------------------------
-                    # Comptes de paiement du fournisseur
-                    # ---------------------------------------------------------
-                    id_f_dette = fetch_one(
-                        "SELECT id_fournisseur FROM achats WHERE id = %s", 
-                        (id_achat,)
-                    )[0]
-                    compte_f_principal = fetch_one(
-                        "SELECT numero_de_compte FROM fournisseurs WHERE id = %s", 
-                        (id_f_dette,)
-                    )[0]
-                    comptes_f_annexes = fetch_all(
-                        """
-                        SELECT type_compte, nom_institution, numero_compte, titulaire 
-                        FROM comptes_fournisseurs 
-                        WHERE id_fournisseur = %s
-                        """,
-                        (id_f_dette,)
-                    )
-    
-                    options_regl = (
-                        [f"[Principal] {compte_f_principal}"] 
-                        if compte_f_principal and compte_f_principal != "N/A" 
-                        else []
-                    )
-                    options_regl.extend([
-                        f"[{ca[0]}] {ca[1]} - {ca[2]} ({ca[3]})" 
-                        for ca in comptes_f_annexes
-                    ])
-                    options_regl.extend(["[Espèces] Paiement Cash"])
-    
-                    mode_regl_dette = st.selectbox("Mode de Paiement :", options_regl)
-    
-                    st.markdown("<br>", unsafe_allow_html=True)
-                    submit_reglement = st.form_submit_button(
-                        "✅ Valider le paiement", 
-                        type="primary", 
-                        use_container_width=True
-                    )
-    
-                    # ---------------------------------------------------------
-                    # TRAITEMENT
-                    # ---------------------------------------------------------
-                    if submit_reglement:
-                        if montant_regle <= 0:
-                            st.error("❌ Le montant du règlement doit être supérieur à 0.")
-                        elif montant_regle > reste_a_payer_actuel:
-                            st.error(
-                                f"❌ Le montant saisi ({montant_regle:,.0f} FCFA) "
-                                f"dépasse le reste à payer ({reste_a_payer_actuel:,.0f} FCFA)."
+    # ==========================================
+    # TAB 3 : RÈGLEMENT DES DETTES
+    # ==========================================
+    with tab3:
+        st.markdown("### 💸 Guichet de Règlement des Dettes")
+
+        achats_dettes = fetch_all("""
+            SELECT 
+                a.id, 
+                f.nom AS fournisseur, 
+                a.numero_de_lot, 
+                a.total, 
+                COALESCE(a.montant_avance, 0) AS montant_avance,
+                (a.total 
+                 - COALESCE(a.montant_avance, 0)
+                 - COALESCE((SELECT SUM(montant_impute) 
+                             FROM imputations_prefinancements 
+                             WHERE id_achat = a.id), 0)
+                ) AS reste_a_payer, 
+                a.numero_contrat
+            FROM achats a 
+            JOIN fournisseurs f ON a.id_fournisseur = f.id
+            WHERE (a.total 
+                   - COALESCE(a.montant_avance, 0)
+                   - COALESCE((SELECT SUM(montant_impute) 
+                               FROM imputations_prefinancements 
+                               WHERE id_achat = a.id), 0)
+                  ) > 0.01 
+              AND a.statut != 'En attente de facturation'
+            ORDER BY a.id DESC
+        """)
+
+        if not achats_dettes:
+            st.success("🎉 Excellente nouvelle ! Aucun reste à payer en attente.")
+        else:
+            dict_dettes = {
+                f"Lot: {d[2]} | {d[1]} | Reste: {d[5]:,.0f} FCFA": d 
+                for d in achats_dettes
+            }
+
+            with st.form("form_reglement_dette", clear_on_submit=True):
+                dette_selectionnee = st.selectbox(
+                    "Sélectionner la dette à solder *", 
+                    list(dict_dettes.keys())
+                )
+                infos_dette = dict_dettes[dette_selectionnee]
+
+                id_achat              = infos_dette[0]
+                fourn_nom             = infos_dette[1]
+                lot_concerne          = infos_dette[2]
+                total_net_dette       = float(infos_dette[3] or 0.0)
+                avance_actuelle       = float(infos_dette[4] or 0.0)
+                reste_a_payer_actuel  = float(infos_dette[5] or 0.0)
+
+                # ---------------------------------------------------------
+                # Récupérer les imputations préfinancement AVANT l'affichage
+                # (pour afficher une situation comptable cohérente)
+                # ---------------------------------------------------------
+                imputations_pref = fetch_one("""
+                    SELECT COALESCE(SUM(montant_impute), 0)
+                    FROM imputations_prefinancements
+                    WHERE id_achat = %s
+                """, (id_achat,))
+                total_impute_pref = float(imputations_pref[0] or 0) if imputations_pref else 0.0
+                deja_couvert = avance_actuelle + total_impute_pref
+
+                st.markdown("---")
+                m1, m2, m3 = st.columns(3)
+                m1.metric("Total Facturé", f"{total_net_dette:,.0f} F")
+                m2.metric(
+                    "Déjà couvert",
+                    f"{deja_couvert:,.0f} F",
+                    delta=(
+                        f"dont {total_impute_pref:,.0f} F d'avances"
+                        if total_impute_pref > 0 else None
+                    ),
+                    delta_color="off"
+                )
+                m3.metric(
+                    "Reste à Payer",
+                    f"{reste_a_payer_actuel:,.0f} F",
+                    delta="- Dette",
+                    delta_color="inverse"
+                )
+                st.markdown("---")
+
+                c_pay1, c_pay2 = st.columns(2)
+                montant_regle = c_pay1.number_input(
+                    "Nouveau montant à verser (FCFA) *",
+                    min_value=0.0,
+                    max_value=float(reste_a_payer_actuel),
+                    step=5000.0
+                )
+                date_reglement = c_pay2.date_input("Date d'opération", value=date.today())
+
+                # ---------------------------------------------------------
+                # Comptes de paiement du fournisseur
+                # ---------------------------------------------------------
+                id_f_dette = fetch_one(
+                    "SELECT id_fournisseur FROM achats WHERE id = %s", 
+                    (id_achat,)
+                )[0]
+                compte_f_principal = fetch_one(
+                    "SELECT numero_de_compte FROM fournisseurs WHERE id = %s", 
+                    (id_f_dette,)
+                )[0]
+                comptes_f_annexes = fetch_all(
+                    """
+                    SELECT type_compte, nom_institution, numero_compte, titulaire 
+                    FROM comptes_fournisseurs 
+                    WHERE id_fournisseur = %s
+                    """,
+                    (id_f_dette,)
+                )
+
+                options_regl = (
+                    [f"[Principal] {compte_f_principal}"] 
+                    if compte_f_principal and compte_f_principal != "N/A" 
+                    else []
+                )
+                options_regl.extend([
+                    f"[{ca[0]}] {ca[1]} - {ca[2]} ({ca[3]})" 
+                    for ca in comptes_f_annexes
+                ])
+                options_regl.extend(["[Espèces] Paiement Cash"])
+
+                mode_regl_dette = st.selectbox("Mode de Paiement :", options_regl)
+
+                st.markdown("<br>", unsafe_allow_html=True)
+                submit_reglement = st.form_submit_button(
+                    "✅ Valider le paiement", 
+                    type="primary", 
+                    use_container_width=True
+                )
+
+                # ---------------------------------------------------------
+                # TRAITEMENT
+                # ---------------------------------------------------------
+                if submit_reglement:
+                    if montant_regle <= 0:
+                        st.error("❌ Le montant du règlement doit être supérieur à 0.")
+                    elif montant_regle > reste_a_payer_actuel:
+                        st.error(
+                            f"❌ Le montant saisi ({montant_regle:,.0f} FCFA) "
+                            f"dépasse le reste à payer ({reste_a_payer_actuel:,.0f} FCFA)."
+                        )
+                    else:
+                        # Calcul du nouveau reste : total − nouveau montant_avance − imputations préfinancement
+                        nouvelle_avance = avance_actuelle + float(montant_regle)
+                        nouveau_reste   = total_net_dette - nouvelle_avance - total_impute_pref
+                        nouveau_statut  = "Paye" if nouveau_reste <= 0.1 else "Avance"
+
+                        with conn.cursor() as cur:
+                            # 1. Mise à jour de l'achat
+                            cur.execute(
+                                "UPDATE achats SET montant_avance = %s, statut = %s WHERE id = %s",
+                                (nouvelle_avance, nouveau_statut, id_achat)
                             )
-                        else:
-                            # Calcul du nouveau reste : total − nouveau montant_avance − imputations préfinancement
-                            nouvelle_avance = avance_actuelle + float(montant_regle)
-                            nouveau_reste   = total_net_dette - nouvelle_avance - total_impute_pref
-                            nouveau_statut  = "Paye" if nouveau_reste <= 0.1 else "Avance"
-    
+
+                            # 2. Créer le document de règlement à valider par la Direction
+                            ref_reglement = f"REG-{id_achat}-{datetime.now().strftime('%Y%m%d%H%M%S')}"
+                            cur.execute("""
+                                INSERT INTO documents_generes 
+                                    (type_doc, reference, montant, demandeur, description, statut)
+                                VALUES (%s, %s, %s, %s, %s, %s)
+                            """, (
+                                'reglement_dette',
+                                ref_reglement,
+                                montant_regle,
+                                st.session_state.get('username', 'Agent'),
+                                f"Règlement du lot {lot_concerne} ({fourn_nom}) — "
+                                f"{montant_regle:,.0f} FCFA | Mode: {mode_regl_dette} | Date: {date_reglement}",
+                                'EN_ATTENTE'
+                            ))
+                            conn.commit()
+
+                        log_action(
+                            f"Dette réglée de {montant_regle:,.0f} FCFA pour l'achat N°{id_achat} "
+                            f"(Lot {lot_concerne}) — Document {ref_reglement}"
+                        )
+                        st.success(
+                            f"✅ Paiement de {montant_regle:,.0f} FCFA enregistré ! "
+                            f"Reste dû : {nouveau_reste:,.0f} FCFA. "
+                            f"Le document (réf. {ref_reglement}) a été soumis à la Direction pour validation."
+                        ) st.rerun()
+
+    # ==========================================
+    # TAB 1 : FACTURATION D'UN BR
+    # ==========================================
+    with tab1:
+        st.markdown("### 🛠️ Facturation d'un Bon de Réception")
+
+        st.info(
+            "💡 **Workflow normal :**\n"
+            "1. Le camion arrive → **🏪 Magasins → 📥 RÉCEPTION (BR)**\n"
+            "2. L'échantillon est analysé → **🧪 Unité d'Analyse**\n"
+            "3. **Ici** → vous facturez le lot analysé\n\n"
+            "❓ **Aucun BR disponible ?** Allez d'abord réceptionner le camion dans "
+            "**🏪 Magasins → 📥 RÉCEPTION (BR)**."
+        )
+
+        # ============================================================
+        # RÉCUPÉRATION DES BR EN ATTENTE
+        # ============================================================
+        br_en_attente = fetch_all("""
+            SELECT 
+                a.id, a.numero_de_lot, f.nom, a.quantite_kg, a.date, 
+                a.numero_contrat, a.poids_brut, a.poids_net, a.nombre_de_sacs, 
+                a.id_fournisseur, a.poids_net_paye, a.numero_br
+            FROM achats a 
+            JOIN fournisseurs f ON a.id_fournisseur = f.id
+            WHERE a.statut = 'En attente de facturation' 
+            ORDER BY a.id DESC
+        """)
+
+        if not br_en_attente:
+            st.success("🎉 Aucun BR en attente de facturation. Tous les lots reçus sont facturés.")
+            st.markdown(
+                """
+                ### 📥 Prochaine étape
+                Rendez-vous dans **🏪 Magasins → 📥 RÉCEPTION (BR)** 
+                pour enregistrer l'arrivée d'un camion de cacao.
+                """
+            )
+            st.stop()
+
+        # ============================================================
+        # SÉLECTION DU BR
+        # ============================================================
+        dict_br = {
+            f"BR {b[11] or 'N/A'} | Lot {b[1]} | {b[2]} | {b[3]:,.0f} kg "
+            f"(Reçu le {b[4]}) | Contrat: {b[5] or 'Spot'}": b
+            for b in br_en_attente
+        }
+
+        with st.container(border=True):
+            br_selectionne = st.selectbox(
+                "📋 Sélectionner le BR à facturer *", 
+                list(dict_br.keys())
+            )
+            infos_br = dict_br[br_selectionne]
+            (
+                id_achat_br, num_lot_valeur, nom_f, qte_defaut, date_br, 
+                ncc, pb_defaut, pn_defaut, nds_defaut, id_f, poids_net_paye, num_br
+            ) = infos_br
+
+        # ============================================================
+        # ANALYSE QUALITÉ
+        # ============================================================
+        analyse_existe = False
+        analyse_data = None
+
+        row_analyse = fetch_one("""
+            SELECT 
+                aq.taux_humidite, aq.taux_debris_tamisage, aq.taux_corps_etrangers,
+                aq.taux_feves_plates, aq.feves_moisies_pct, aq.feves_ardoisees_pct,
+                aq.feves_mitees_pct, aq.feves_germees_pct, aq.taux_crabots,
+                aq.taux_feves_brisees, aq.taux_fragments_coques,
+                a.poids_net_paye, aq.statut_qualite
+            FROM analyses_qualite aq
+            JOIN achats a ON aq.id_achat = a.id
+            WHERE aq.id_achat = %s
+        """, (id_achat_br,))
+
+        if row_analyse:
+            analyse_existe = True
+            analyse_data = {
+                "humidite": row_analyse[0],
+                "debris": row_analyse[1],
+                "etrangers": row_analyse[2],
+                "plates": row_analyse[3],
+                "moisies": row_analyse[4],
+                "ardoises": row_analyse[5],
+                "mitees": row_analyse[6],
+                "germees": row_analyse[7],
+                "crabots": row_analyse[8],
+                "brisees": row_analyse[9],
+                "frag": row_analyse[10],
+                "poids_net_paye": row_analyse[11],
+                "statut_qualite": row_analyse[12],
+            }
+            poids_net_paye = row_analyse[11] if row_analyse[11] else pn_defaut
+
+        if not analyse_existe:
+            st.warning(
+                "⚠️ **Ce lot n'a pas encore été analysé.** "
+                "La facturation est impossible sans analyse qualité."
+            )
+            st.info(
+                "👉 Rendez-vous dans **🏪 Magasins → 🧪 UNITÉ D'ANALYSE** "
+                "pour saisir les résultats d'analyse de ce lot."
+            )
+            st.stop()
+
+        # Affichage du résumé analyse
+        with st.container(border=True):
+            st.success(
+                f"✅ **Analyse qualité effectuée** — "
+                f"Statut : **{analyse_data['statut_qualite']}**"
+            )
+
+            with st.expander("📊 Détail des réfractions appliquées", expanded=False):
+                cols = st.columns(4)
+                cols[0].metric("Humidité", f"{analyse_data['humidite']:.1f} %")
+                cols[1].metric("Débris tamisage", f"{analyse_data['debris']:.1f} %")
+                cols[2].metric("Corps étrangers", f"{analyse_data['etrangers']:.1f} %")
+                cols[3].metric("Fèves plates", f"{analyse_data['plates']:.1f} %")
+
+                cols[0].metric("Moisissures", f"{analyse_data['moisies']:.1f} %")
+                cols[1].metric("Ardoises", f"{analyse_data['ardoises']:.1f} %")
+                cols[2].metric(
+                    "Autres défauts",
+                    f"{analyse_data['mitees'] + analyse_data['germees'] + analyse_data['crabots'] + analyse_data['brisees'] + analyse_data['frag']:.1f} %"
+                )
+                cols[3].metric(
+                    "⚖️ Poids net payable",
+                    f"{poids_net_paye:,.2f} kg"
+                )
+
+        # ============================================================
+        # RÉCUPÉRATION DU PRIX CONTRAT (si applicable)
+        # ============================================================
+        pu_contrat_par_defaut = 0.0
+        if ncc and ncc != "ACHAT-SPOT":
+            row_c = fetch_one(
+                "SELECT prix_unitaire FROM contrats WHERE numero_contrat = %s",
+                (ncc,)
+            )
+            if row_c:
+                pu_contrat_par_defaut = float(row_c[0])
+                st.info(
+                    f"🔗 **Contrat {ncc}** : Prix unitaire verrouillé à "
+                    f"**{pu_contrat_par_defaut:,.0f} FCFA/kg**."
+                )
+        else:
+            st.info("🛒 **Achat spot** : Saisissez librement le prix unitaire ci-dessous.")
+
+        # ============================================================
+        # FORMULAIRE DE FACTURATION
+        # ============================================================
+        with st.form("form_facturation_br", clear_on_submit=False):
+            st.subheader("💵 Informations Financières")
+
+            c1, c2, c3, c4 = st.columns(4)
+            qte = c1.number_input(
+                "Qté Nette à facturer (kg) *",
+                min_value=0.0,
+                value=float(poids_net_paye) if poids_net_paye > 0 else 0.0,
+                step=50.0,
+                disabled=False,
+                help="Fixée par l'analyse qualité — non modifiable."
+            )
+            pu = c2.number_input(
+                "Prix Unitaire (FCFA) *",
+                min_value=0.0,
+                value=float(pu_contrat_par_defaut),
+                step=50.0,
+                disabled=(ncc != "ACHAT-SPOT" and pu_contrat_par_defaut > 0),
+                help="Verrouillé si contrat lié."
+            )
+            statut = c3.selectbox("Statut Paiement", ["Paye", "Avance", "Non Paye"])
+            avance_saisie = c4.number_input(
+                "Montant Versé (Si Avance)", 
+                min_value=0.0, 
+                step=5000.0
+            )
+
+            st.markdown("---")
+            st.subheader("📉 Frais & Déductions")
+            f1, f2 = st.columns(2)
+            montant_deduction = f1.number_input(
+                "Montant à déduire (FCFA)", 
+                min_value=0.0, 
+                step=1000.0,
+                help="Transport, Décote qualité, etc."
+            )
+            motif_deduction = f2.text_input(
+                "Motif détaillé", 
+                placeholder="Ex: Décote humidité > 8%..."
+            )
+
+            st.markdown("---")
+            st.subheader("📦 Logistique & Stockage")
+            d1, d2, d3, d4 = st.columns(4)
+            ndl = d1.text_input("Numéro de Lot", value=num_lot_valeur, disabled=True)
+            pb = d2.text_input("Poids Brut (kg)", value=str(pb_defaut), disabled=True)
+            pn = d3.text_input("Poids Net (kg)", value=str(pn_defaut), disabled=True)
+            nds = d4.number_input(
+                "Nombre de Sacs", 
+                min_value=0, 
+                value=int(nds_defaut), 
+                step=1,
+                disabled=False
+            )
+
+            # Localisation du magasin où le lot est stocké
+            mag_associe = fetch_one("""
+                SELECT magasin_destination FROM stock 
+                WHERE id_achat = %s AND type = 'Entrée'
+                ORDER BY id DESC LIMIT 1
+            """, (id_achat_br,))
+            magasin_stock = mag_associe[0] if mag_associe else "Non identifié"
+            st.caption(f"🏪 Magasin de stockage : **{magasin_stock}**")
+
+            st.markdown("<br>", unsafe_allow_html=True)
+            submitted = st.form_submit_button(
+                "💰 Valider la Facturation", 
+                type="primary", 
+                use_container_width=True
+            )
+
+            if submitted:
+                total_brut = qte * pu
+                total_net = total_brut - montant_deduction
+
+                if qte <= 0:
+                    st.error("❌ Quantité invalide.")
+                elif pu <= 0:
+                    st.error("❌ Le prix unitaire doit être supérieur à 0.")
+                elif statut == "Avance" and (avance_saisie <= 0 or avance_saisie >= total_net):
+                    st.error("❌ L'avance versée doit être strictement comprise entre 0 et le net à payer.")
+                else:
+                    empreinte_achat = f"{nom_f}_{qte}_{pu}_{ndl}"
+                    if st.session_state.dernier_achat_traite == empreinte_achat:
+                        st.warning("⚠️ Double soumission détectée.")
+                    else:
+                        mt_avance = (
+                            total_net if statut == "Paye" 
+                            else (0.0 if statut == "Non Paye" else avance_saisie)
+                        )
+                        date_now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+                        try:
                             with conn.cursor() as cur:
-                                # 1. Mise à jour de l'achat
-                                cur.execute(
-                                    "UPDATE achats SET montant_avance = %s, statut = %s WHERE id = %s",
-                                    (nouvelle_avance, nouveau_statut, id_achat)
-                                )
-    
-                                # 2. Créer le document de règlement à valider par la Direction
-                                ref_reglement = f"REG-{id_achat}-{datetime.now().strftime('%Y%m%d%H%M%S')}"
+                                # Mise à jour de l'achat : on passe de "En attente de facturation" 
+                                # au statut de paiement
                                 cur.execute("""
-                                    INSERT INTO documents_generes 
-                                        (type_doc, reference, montant, demandeur, description, statut)
-                                    VALUES (%s, %s, %s, %s, %s, %s)
+                                    UPDATE achats
+                                    SET date = %s, quantite_kg = %s, prix_unitaire = %s, 
+                                        total = %s, statut = %s, montant_avance = %s,
+                                        deductions = %s, libelle_deductions = %s, 
+                                        poids_net_paye = %s
+                                    WHERE id = %s
                                 """, (
-                                    'reglement_dette',
-                                    ref_reglement,
-                                    montant_regle,
-                                    st.session_state.get('username', 'Agent'),
-                                    f"Règlement du lot {lot_concerne} ({fourn_nom}) — "
-                                    f"{montant_regle:,.0f} FCFA | Mode: {mode_regl_dette} | Date: {date_reglement}",
-                                    'EN_ATTENTE'
+                                    date_now, qte, pu, total_net, statut, mt_avance,
+                                    montant_deduction, motif_deduction, 
+                                    qte, id_achat_br
+                                ))
+
+                                # Mise à jour du stock (quantité nette payable)
+                                cur.execute("""
+                                    UPDATE stock
+                                    SET quantite_kg = %s
+                                    WHERE id_achat = %s AND type = 'Entrée'
+                                """, (qte, id_achat_br))
+                                conn.commit()
+
+                            if 'get_stock_actuel' in globals():
+                                get_stock_actuel.clear()
+
+                            log_action(
+                                f"Facturation lot {ndl} (BR {num_br}) — "
+                                f"{total_net:,.0f} FCFA — Statut: {statut}"
+                            )
+                            st.session_state.dernier_achat_traite = empreinte_achat
+                            st.success(
+                                f"✅ Lot **{ndl}** facturé ! "
+                                f"Reste à payer : **{total_net - mt_avance:,.0f} FCFA**"
+                            )
+
+                            # ============================================================
+                            # DÉTECTION PRÉFINANCEMENT
+                            # ============================================================
+                            if id_f:
+                                _contrat_achat = ncc if ncc and ncc != "ACHAT-SPOT" else None
+
+                                prefins_dispo = fetch_all("""
+                                    SELECT pf.id, pf.reference, pf.numero_contrat,
+                                           pf.montant_verse - COALESCE(SUM(ip.montant_impute), 0) AS solde
+                                    FROM prefinancements_fournisseurs pf
+                                    LEFT JOIN imputations_prefinancements ip 
+                                        ON ip.id_prefinancement = pf.id
+                                    WHERE pf.id_fournisseur = %s
+                                      AND pf.statut IN ('VERSE', 'PARTIELLEMENT_RECUPERE')
+                                      AND (
+                                          pf.numero_contrat IS NULL
+                                          OR pf.numero_contrat = %s
+                                      )
+                                    GROUP BY pf.id
+                                    HAVING pf.montant_verse - COALESCE(SUM(ip.montant_impute), 0) > 0.01
+                                    ORDER BY 
+                                        CASE 
+                                            WHEN pf.numero_contrat = %s THEN 0
+                                            WHEN pf.numero_contrat IS NULL THEN 1
+                                            ELSE 2
+                                        END,
+                                        pf.date_creation ASC
+                                """, (id_f, _contrat_achat or "", _contrat_achat or ""))
+
+                                if prefins_dispo:
+                                    st.session_state["pre_fin_proposition"] = {
+                                        "id_achat": id_achat_br,
+                                        "total_achat": total_net,
+                                        "fourn_nom": nom_f,
+                                        "contrat_achat": _contrat_achat,
+                                        "prefins": prefins_dispo,
+                                    }
+
+                            st.rerun()
+
+                        except Exception as e:
+                            conn.rollback()
+                            st.error(f"❌ Erreur critique : {e}")
+
+        # ============================================================
+        # DÉTECTION AUTOMATIQUE DE PRÉFINANCEMENT
+        # ============================================================
+        prop = st.session_state.get("pre_fin_proposition")
+        if prop:
+            with st.container(border=True):
+                st.markdown("### 💰 Préfinancement détecté pour ce fournisseur")
+
+                if prop.get('contrat_achat'):
+                    st.info(
+                        f"Le fournisseur **{prop['fourn_nom']}** dispose d'avance(s) "
+                        f"utilisable(s) pour cet achat rattaché au contrat "
+                        f"**{prop['contrat_achat']}**."
+                    )
+                else:
+                    st.info(
+                        f"Le fournisseur **{prop['fourn_nom']}** dispose d'avance(s) "
+                        f"utilisable(s) pour cet **achat spot** (sans contrat)."
+                    )
+
+                c_achat, c_prefin = st.columns(2)
+                with c_achat:
+                    st.metric("Montant à imputer", f"{prop['total_achat']:,.0f} FCFA")
+                with c_prefin:
+                    st.metric("Préfinancements compatibles", f"{len(prop['prefins'])}")
+
+                options_prefin = {}
+                for p in prop['prefins']:
+                    id_pf_p, ref_pf, contrat_pf, solde_pf = p
+                    if contrat_pf == prop.get('contrat_achat'):
+                        badge = "✅ Même contrat"
+                    elif contrat_pf is None:
+                        badge = "🌐 Avance générale"
+                    else:
+                        badge = f"📄 Contrat {contrat_pf}"
+
+                    lbl = f"{ref_pf} — {float(solde_pf):,.0f} FCFA ({badge})"
+                    options_prefin[lbl] = p
+
+                choix_pf_lbl = st.selectbox(
+                    "Sélectionner le préfinancement",
+                    list(options_prefin.keys()),
+                    key="pre_fin_choice"
+                )
+                pf = options_prefin[choix_pf_lbl]
+                id_pref = pf[0]
+                solde_pf = float(pf[3])
+                contrat_pf = pf[2]
+
+                mt_a_imputer = st.number_input(
+                    "Montant à imputer *",
+                    min_value=0.0,
+                    max_value=float(min(solde_pf, prop['total_achat'])),
+                    value=float(min(solde_pf, prop['total_achat'])),
+                    step=10000.0,
+                    key="pre_fin_montant"
+                )
+
+                col_ok, col_no = st.columns(2)
+                with col_ok:
+                    if st.button(
+                        "✅ Confirmer l'imputation", 
+                        type="primary", 
+                        use_container_width=True, 
+                        key="btn_imput_conf"
+                    ):
+                        try:
+                            ref_mvt = f"MVT-IMP-{id_pref}-{prop['id_achat']}-{datetime.now().strftime('%Y%m%d%H%M%S')}"
+                            comment_auto = "Imputation auto après facturation"
+                            if prop.get('contrat_achat'):
+                                comment_auto += f" (Contrat {prop['contrat_achat']})"
+
+                            with conn.cursor() as cur:
+                                cur.execute("""
+                                    INSERT INTO imputations_prefinancements
+                                    (id_prefinancement, id_achat, montant_impute)
+                                    VALUES (%s,%s,%s)
+                                """, (id_pref, prop['id_achat'], mt_a_imputer))
+                                cur.execute("""
+                                    INSERT INTO mouvements_prefinancements
+                                    (id_prefinancement, type_mouvement, montant, 
+                                     reference_operation, id_achat, commentaire)
+                                    VALUES (%s,'IMPUTATION',%s,%s,%s,%s)
+                                """, (
+                                    id_pref, mt_a_imputer, ref_mvt, 
+                                    prop['id_achat'], comment_auto
                                 ))
                                 conn.commit()
-    
-                            log_action(
-                                f"Dette réglée de {montant_regle:,.0f} FCFA pour l'achat N°{id_achat} "
-                                f"(Lot {lot_concerne}) — Document {ref_reglement}"
-                            )
+
+                            # Mise à jour du statut du préfinancement
+                            with conn.cursor() as cur:
+                                cur.execute("""
+                                    SELECT pf.montant_verse, COALESCE(SUM(ip.montant_impute), 0)
+                                    FROM prefinancements_fournisseurs pf
+                                    LEFT JOIN imputations_prefinancements ip 
+                                        ON ip.id_prefinancement = pf.id
+                                    WHERE pf.id = %s
+                                    GROUP BY pf.id, pf.montant_verse
+                                """, (id_pref,))
+                                row_s = cur.fetchone()
+                                if row_s:
+                                    verse = float(row_s[0] or 0)
+                                    impute = float(row_s[1] or 0)
+                                    if impute >= verse - 0.01:
+                                        new_st = 'SOLDE'
+                                    elif impute > 0:
+                                        new_st = 'PARTIELLEMENT_RECUPERE'
+                                    else:
+                                        new_st = 'VERSE'
+                                    cur.execute(
+                                        "UPDATE prefinancements_fournisseurs "
+                                        "SET statut=%s WHERE id=%s",
+                                        (new_st, id_pref)
+                                    )
+                                    conn.commit()
+
                             st.success(
-                                f"✅ Paiement de {montant_regle:,.0f} FCFA enregistré ! "
-                                f"Reste dû : {nouveau_reste:,.0f} FCFA. "
-                                f"Le document (réf. {ref_reglement}) a été soumis à la Direction pour validation."
+                                f"✅ {mt_a_imputer:,.0f} FCFA imputés sur le préfinancement."
                             )
-                            st.rerun()                 
+                            log_action(
+                                f"Imputation auto {mt_a_imputer:,.0f} FCFA — "
+                                f"achat #{prop['id_achat']} sur préfinancement #{id_pref}"
+                            )
+                            st.session_state.pop("pre_fin_proposition", None)
+                            st.balloons()
+                            st.rerun()
+                        except Exception as e:
+                            conn.rollback()
+                            st.error(f"❌ Erreur d'imputation : {e}")
+
+                with col_no:
+                    if st.button(
+                        "⏭️ Ignorer pour cette fois", 
+                        use_container_width=True, 
+                        key="btn_imput_skip"
+                    ):
+                        st.session_state.pop("pre_fin_proposition", None)
+                        st.rerun()
+                        
 elif choix == "🛍️ Ventes (Sorties)":
     # =================================================================
     # STYLES MODERNES
