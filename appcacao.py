@@ -10225,24 +10225,32 @@ elif choix == "🏪 Magasins":
                 f.nom,
                 f.id,
                 c.prix_unitaire,
-                c.provenance
+                c.provenance,
+                c.quantite_prevue,
+                COALESCE(SUM(a.quantite_kg), 0) AS quantite_recue
             FROM contrats c
-            JOIN fournisseurs f ON f.id = c.id_fournisseur
+            JOIN fournisseurs f
+                ON f.id = c.id_fournisseur
+            LEFT JOIN achats a
+                ON a.id_contrat = c.id
             WHERE c.statut IN ('Actif', 'VALIDE')
-        
-            AND COALESCE((
-                SELECT SUM(a.quantite_kg)
-                FROM achats a
-                WHERE a.id_contrat = c.id
-                   OR TRIM(COALESCE(a.numero_contrat, ''))
-                      = TRIM(c.numero_contrat)
-            ), 0) < COALESCE(c.quantite_prevue, 0)
-        
+            GROUP BY
+                c.id,
+                c.numero_contrat,
+                f.nom,
+                f.id,
+                c.prix_unitaire,
+                c.provenance,
+                c.quantite_prevue
+            HAVING
+                COALESCE(c.quantite_prevue, 0)
+                - COALESCE(SUM(a.quantite_kg), 0) > 0.01
             ORDER BY c.id DESC
         """)
         
         dict_c = {
-            f"Contrat {c[1]} — {c[2]}": c
+            f"Contrat {c[1]} — {c[2]} | "
+            f"Reste : {float(c[6] - c[7]):,.0f} kg": c
             for c in contrats_dispo
         } if contrats_dispo else {}
         
