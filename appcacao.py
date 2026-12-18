@@ -10218,8 +10218,10 @@ elif choix == "🏪 Magasins":
     
         
         # ============================================================
+        
+        # ============================================================
         # CONTRATS DISPONIBLES POUR LES RÉCEPTIONS
-        # Exclure les contrats entièrement réceptionnés
+        # Exclure les contrats dont la quantité est entièrement reçue
         # ============================================================
         
         contrats_dispo = fetch_all("""
@@ -10235,12 +10237,11 @@ elif choix == "🏪 Magasins":
         
             WHERE c.statut IN ('Actif', 'VALIDE')
         
-            AND c.qte IS NOT NULL
             AND COALESCE((
                 SELECT SUM(a.quantite_kg)
                 FROM achats a
                 WHERE TRIM(a.numero_contrat) = TRIM(c.numero_contrat)
-            ), 0) < c.qte
+            ), 0) < COALESCE(c.quantite_prevue, 0)
         
             ORDER BY c.id DESC
         """)
@@ -10249,6 +10250,7 @@ elif choix == "🏪 Magasins":
             f"Contrat {c[1]} — {c[2]}": c
             for c in contrats_dispo
         } if contrats_dispo else {}
+
 
     
         # ============================================================
