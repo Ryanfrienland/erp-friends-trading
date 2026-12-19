@@ -6312,6 +6312,13 @@ elif choix == "🛍️ Ventes (Sorties)":
         with st.container(border=True):
             st.markdown("### 💰 Étape 4 — Conditions Financières & Bancaires")
 
+            prix_a_fixer = st.checkbox(
+                "🏷️ Prix à fixer ultérieurement (ex : transfert vers SICCACO)",
+                value=d.get("prix_a_fixer", False),
+                key="w4_prix_diff",
+                help="La sortie de stock est enregistrée maintenant, le prix sera saisi plus tard."
+            )
+
             c1, c2, c3 = st.columns(3)
             with c1:
                 qte_kg = float(d.get("poids_net", 0.0))
@@ -6320,8 +6327,11 @@ elif choix == "🛍️ Ventes (Sorties)":
                     min_value=0.0,
                     value=float(d.get("pu", 0.0)),
                     step=10.0,
-                    key="w4_pu"
+                    key="w4_pu",
+                    disabled=prix_a_fixer
                 )
+                if prix_a_fixer:
+                    pu = 0.0
             with c2:
                 devise_client = d["client_info"]["devise"] if d.get("client_info") else "XAF"
                 devises = ["XAF", "EUR", "USD", "GBP"]
@@ -6333,7 +6343,7 @@ elif choix == "🛍️ Ventes (Sorties)":
                 )
             with c3:
                 total_vente = qte_kg * pu
-                st.metric("Montant total", f"{total_vente:,.0f} {devise}")
+                st.metric("Montant total", "À fixer" if prix_a_fixer else f"{total_vente:,.0f} {devise}")
 
             st.divider()
             st.markdown("#### 💳 Termes de paiement")
@@ -6364,8 +6374,11 @@ elif choix == "🛍️ Ventes (Sorties)":
                     "Statut initial du paiement *",
                     ["En attente", "Avance reçue", "Payé en totalité"],
                     index=["En attente", "Avance reçue", "Payé en totalité"].index(d.get("statut_paiement", "En attente")),
-                    key="w4_statut"
+                    key="w4_statut",
+                    disabled=prix_a_fixer
                 )
+                if prix_a_fixer:
+                    statut_paiement = "En attente"
 
             avance_saisie = 0.0
             if statut_paiement == "Avance reçue":
@@ -6406,13 +6419,14 @@ elif choix == "🛍️ Ventes (Sorties)":
                 st.rerun()
         with col_nav3:
             if st.button("Vérifier le récapitulatif →", type="primary", use_container_width=True):
-                if pu <= 0:
-                    st.error("❌ Le prix unitaire doit être supérieur à 0.")
+                if pu <= 0 and not prix_a_fixer:
+                    st.error("❌ Le prix unitaire doit être supérieur à 0 (ou cochez « Prix à fixer »).")
                 elif statut_paiement == "Avance reçue" and (avance_saisie <= 0 or avance_saisie >= total_vente):
                     st.error("❌ Le montant de l'avance doit être strictement compris entre 0 et le total.")
                 else:
                     d.update({
                         "pu": pu,
+                        "prix_a_fixer": prix_a_fixer,   # <-- AJOUT
                         "devise": devise,
                         "total_vente": total_vente,
                         "termes_paiement": termes_paiement,
@@ -6555,26 +6569,32 @@ elif choix == "🛍️ Ventes (Sorties)":
                             documents_requis, d.get("observations")
                         ))
                         id_vente = cur.fetchone()[0]
-
-                        cur.execute("""
-                            INSERT INTO documents_generes (type_doc, reference, montant, demandeur, description, statut)
-                            VALUES (%s, %s, %s, %s, %s, %s)
-                        """, (
-                            'facture_vente', f"INV-{id_vente:04d}", total_vente,
-                            st.session_state.get('username', 'Agent'),
-                            f"Export {d['poids_net']:,.0f} kg cacao vers {d['client_nom']} ({d['port_arrivee']}) — P.O. {d['numero_commande']}",
-                            'EN_ATTENTE'
-                        ))
+                        cur.execute("UPDATE ventes SET prix_a_fixer = %s WHERE id = %s",
+                                    (bool(d.get("prix_a_fixer")), id_vente))
+                        if not d.get("prix_a_fixer"):
+                            cur.execute("""
+                                INSERT INTO documents_generes (type_doc, reference, montant, demandeur, description, statut)
+                                VALUES (%s, %s, %s, %s, %s, %s)
+                            """, (
+                                'facture_vente', f"INV-{id_vente:04d}", total_vente,
+                                st.session_state.get('username', 'Agent'),
+                                f"Export {d['poids_net']:,.0f} kg cacao vers {d['client_nom']} ({d['port_arrivee']}) — P.O. {d['numero_commande']}",
+                                'EN_ATTENTE'
+                            ))
                         conn.commit()
 
                     log_action(f"Vente export INV-{id_vente:04d} : {d['poids_net']:,.0f} kg vers {d['client_nom']}")
 
                     st.balloons()
-                    st.success(
-                        f"🎉 Vente **INV-{id_vente:04d}** enregistrée ! "
-                        f"Avance : {avance_initiale:,.0f} {d['devise']} — "
-                        f"Reste dû : {total_vente - avance_initiale:,.0f} {d['devise']}"
-                    )
+                    if d.get("prix_a_fixer"):
+                        st.success(f"🎉 Vente **INV-{id_vente:04d}** enregistrée (prix à fixer). "
+                                   f"Vous pouvez expédier via 🏪 Magasins → 📤 EXPÉDITION.")
+                    else:
+                        st.success(
+                            f"🎉 Vente **INV-{id_vente:04d}** enregistrée ! "
+                            f"Avance : {avance_initiale:,.0f} {d['devise']} — "
+                            f"Reste dû : {total_vente - avance_initiale:,.0f} {d['devise']}"
+                        )
                     st.info("📌 Le document a été transmis à la Direction pour validation de la Commercial Invoice.")
 
                     # Reset du wizard
@@ -6589,10 +6609,11 @@ elif choix == "🛍️ Ventes (Sorties)":
     # =================================================================
     # ONGLET 2 : HISTORIQUE & FACTURES
     # =================================================================
-    tab1, tab2, tab3 = st.tabs([
+    tab1, tab2, tab3, tab4 = st.tabs([
         "🚀 Nouvelle Vente",
         "📄 Historique & Factures",
-        "💸 Règlement Client"
+        "💸 Règlement Client",
+        "🏷️ Prix à fixer"
     ])
 
     with tab1:
@@ -6821,7 +6842,64 @@ elif choix == "🛍️ Ventes (Sorties)":
                             f"Reste dû : {nouveau_reste:,.0f} {devise}"
                         )
                         st.rerun()
+    with tab4:
+        st.markdown("### 🏷️ Ventes en attente de fixation de prix")
+        ventes_pf = fetch_all("""
+            SELECT id, client_nom, quantite_kg, devise, numero_commande_client,
+                   statut_livraison, numero_lot_source
+            FROM ventes
+            WHERE COALESCE(prix_a_fixer, FALSE) = TRUE
+            ORDER BY id DESC
+        """)
 
+        if not ventes_pf:
+            st.success("✅ Aucune vente en attente de prix.")
+        else:
+            dict_pf = {
+                f"INV-{v[0]:04d} | {v[1]} | {float(v[2]):,.0f} kg | Livraison : {v[5]}": v
+                for v in ventes_pf
+            }
+            with st.form("form_fixer_prix", clear_on_submit=True):
+                choix_pf = st.selectbox("Vente concernée", list(dict_pf.keys()))
+                v = dict_pf[choix_pf]
+                id_v, cli, qte_v, dev_v = v[0], v[1], float(v[2] or 0), v[3]
+
+                devises = ["XAF", "EUR", "USD", "GBP"]
+                c1, c2 = st.columns(2)
+                pu_final = c1.number_input("Prix unitaire définitif (par kg) *", min_value=0.0, step=10.0)
+                dev_final = c2.selectbox("Devise", devises,
+                                         index=devises.index(dev_v) if dev_v in devises else 0)
+                st.caption(f"Total calculé : **{qte_v * pu_final:,.0f} {dev_final}**")
+
+                if st.form_submit_button("✅ Fixer le prix", type="primary", use_container_width=True):
+                    if pu_final <= 0:
+                        st.error("❌ Le prix doit être supérieur à 0.")
+                    else:
+                        total_f = qte_v * pu_final
+                        try:
+                            with conn.cursor() as cur:
+                                cur.execute("""
+                                    UPDATE ventes
+                                    SET prix_unitaire = %s, montant_total = %s, total = %s,
+                                        devise = %s, prix_a_fixer = FALSE
+                                    WHERE id = %s
+                                """, (pu_final, total_f, total_f, dev_final, id_v))
+                                cur.execute("""
+                                    INSERT INTO documents_generes
+                                    (type_doc, reference, montant, demandeur, description, statut)
+                                    VALUES ('facture_vente', %s, %s, %s, %s, 'EN_ATTENTE')
+                                """, (
+                                    f"INV-{id_v:04d}", total_f,
+                                    st.session_state.get('username', 'Agent'),
+                                    f"Prix fixé : {qte_v:,.0f} kg × {pu_final:,.2f} {dev_final} — {cli}"
+                                ))
+                                conn.commit()
+                            log_action(f"Prix fixé INV-{id_v:04d} : {pu_final:,.2f} {dev_final}/kg ({total_f:,.0f})")
+                            st.success(f"✅ Prix fixé. Facture transmise à la Direction ({total_f:,.0f} {dev_final}).")
+                            st.rerun()
+                        except Exception as e:
+                            conn.rollback()
+                            st.error(f"❌ {e}")
 if choix == "🤝 Fournisseurs":
     st.title("🤝 Répertoire des Fournisseurs")
     
