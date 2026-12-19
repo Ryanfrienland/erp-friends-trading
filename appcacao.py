@@ -5453,6 +5453,7 @@ elif choix == "🧾 Achats (Entrees)":
             FROM achats a 
             JOIN fournisseurs f ON a.id_fournisseur = f.id
             WHERE a.statut = 'En attente de facturation' 
+            AND EXISTS (SELECT 1 FROM stock s WHERE s.id_achat = a.id AND s.type = 'Entrée')
             ORDER BY a.id DESC
         """)
 
@@ -6075,35 +6076,13 @@ elif choix == "🛍️ Ventes (Sorties)":
                 )
 
             with c2:
-                # Récupération des lots en stock dans ce magasin
-                lots_dispo = fetch_all("""
-                    SELECT a.numero_de_lot, a.poids_net_paye, a.poids_net,
-                           aq.taux_humidite, aq.statut_qualite
-                    FROM stock s
-                    JOIN achats a ON s.id_achat = a.id
-                    LEFT JOIN analyses_qualite aq ON a.id = aq.id_achat
-                    WHERE s.magasin_destination = %s
-                      AND s.type = 'Entrée'
-                      AND a.statut != 'En attente de facturation'
-                    ORDER BY a.date DESC
-                """, (magasin_source,))
-
-                # 🔒 On oblige la sélection d'un lot réel (plus de vente générique)
-                if not lots_dispo:
-                    st.error("❌ Aucun lot en stock dans ce magasin. Impossible de vendre.")
-                    st.stop()
-
-                lots_options = [f"Lot {l[0]} — {float(l[1] or 0):,.0f} kg — Qualité: {l[4] or 'N/A'}" for l in lots_dispo]
-
-                lot_selectionne = st.selectbox(
-                    "Lot source à vendre *",
-                    lots_options,
-                    index=0,
-                    key="w2_lot",
-                    help="Sélectionnez le lot spécifique pour tracer la qualité et mettre à jour le stock."
-                )
-
-            st.divider()
+                df_st2 = get_dataframe_from_query(SQL_STOCK_MAGASINS)
+                lm = df_st2[df_st2["nom"] == magasin_source]
+                stock_mag = float(lm["stock_actuel"].iloc[0]) if not lm.empty else 0.0
+                st.metric("📦 Stock disponible dans ce magasin", f"{stock_mag:,.0f} kg")
+                if stock_mag <= 0:
+                    st.warning("⚠️ Stock nul ou négatif dans ce magasin.")
+                st.caption("Le cacao sort mélangé : la vente n'est pas rattachée à un lot.")
 
             # --- Détails produit ---
             st.markdown("#### 🌱 Détails du Produit")
@@ -6192,11 +6171,12 @@ elif choix == "🛍️ Ventes (Sorties)":
                     st.error("❌ Le poids net doit être supérieur à 0.")
                 elif nombre_de_sacs <= 0:
                     st.error("❌ Le nombre de sacs doit être supérieur à 0.")
+                elif poids_net > stock_mag:
+                    st.error(f"❌ Stock insuffisant : {stock_mag:,.0f} kg disponibles.")
                 else:
                     d.update({
                         "magasin_source": magasin_source,
-                        "lot_selectionne": lot_selectionne,
-                        "numero_lot_source": lot_selectionne.split(" — ")[0].replace("Lot ", "").strip(),
+                        "numero_lot_source": None,      
                         "grade_produit": grade_produit,
                         "certification": certification,
                         "humidite_facturee": humidite_facturee,
@@ -11153,13 +11133,8 @@ elif choix == "🏪 Magasins":
                     FROM achats a
                     JOIN fournisseurs f ON a.id_fournisseur = f.id
                     WHERE a.statut = 'En attente de facturation'
-                    AND NOT EXISTS (
-                        SELECT 1
-                        FROM analyses_qualite aq
-                        WHERE aq.id_achat = a.id
-                            AND aq.type_analyse = 'TV'
-                            AND aq.statut_qualite IS NOT NULL
-                    )
+                    AND EXISTS (SELECT 1 FROM stock s WHERE s.id_achat = a.id AND s.type = 'Entrée')
+                    
                     ORDER BY a.date DESC
                 """)
             elif type_analyse == "Export":
