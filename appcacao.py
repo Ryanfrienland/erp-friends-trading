@@ -11119,10 +11119,12 @@ elif choix == "🏪 Magasins":
 
         st.divider()
 
+        
         def get_lots_analysables(type_analyse):
+        
             if type_analyse == "TV":
                 return fetch_all("""
-                    SELECT 
+                    SELECT
                         a.id,
                         a.numero_de_lot,
                         a.numero_contrat,
@@ -11134,15 +11136,31 @@ elif choix == "🏪 Magasins":
                         a.date,
                         a.numero_br
                     FROM achats a
-                    JOIN fournisseurs f ON a.id_fournisseur = f.id
+                    JOIN fournisseurs f
+                        ON a.id_fournisseur = f.id
+        
                     WHERE a.statut = 'En attente de facturation'
-                    AND EXISTS (SELECT 1 FROM stock s WHERE s.id_achat = a.id AND s.type = 'Entrée')
-                    
+        
+                    AND EXISTS (
+                        SELECT 1
+                        FROM stock s
+                        WHERE s.id_achat = a.id
+                        AND s.type = 'Entrée'
+                    )
+        
+                    -- EXCLURE TOUS LES ACHATS DEJA ANALYSES
+                    AND NOT EXISTS (
+                        SELECT 1
+                        FROM analyses_qualite aq
+                        WHERE aq.id_achat = a.id
+                    )
+        
                     ORDER BY a.date DESC
                 """)
+        
             elif type_analyse == "Export":
                 return fetch_all("""
-                    SELECT 
+                    SELECT
                         v.id AS id_vente,
                         v.client_nom AS client,
                         v.quantite_kg AS quantite_vendue,
@@ -11155,7 +11173,8 @@ elif choix == "🏪 Magasins":
                         v.termes_paiement,
                         m.nom AS magasin,
                         COALESCE((
-                            SELECT fichier_pdf FROM documents_generes
+                            SELECT fichier_pdf
+                            FROM documents_generes
                             WHERE type_doc = 'facture_vente'
                             AND reference = 'INV-' || LPAD(v.id::text, 4, '0')
                             AND statut = 'VALIDE'
@@ -11163,14 +11182,20 @@ elif choix == "🏪 Magasins":
                         v.id_magasin
                     FROM ventes v
                     JOIN magasins m ON v.id_magasin = m.id
+        
                     WHERE v.statut_livraison = 'En attente d''expédition'
+        
                     AND NOT EXISTS (
-                        SELECT 1 FROM analyses_qualite aq
-                        WHERE aq.id_vente = v.id AND aq.type_analyse = 'Export'
+                        SELECT 1
+                        FROM analyses_qualite aq
+                        WHERE aq.id_vente = v.id
+                        AND aq.type_analyse = 'Export'
                         AND aq.statut_qualite IS NOT NULL
                     )
+        
                     ORDER BY v.id DESC
                 """)
+        
             return []
 
         sub_new, sub_hist = st.tabs(["🆕 Nouvelle Analyse", "📚 Historique des analyses"])
