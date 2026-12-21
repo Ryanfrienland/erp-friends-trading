@@ -3665,14 +3665,17 @@ def get_dataframe_from_query(query, params=None):
     import pandas as pd
     try:
         with conn.cursor() as cur:
-            cur.execute(query, params or ())
+            if params:
+                cur.execute(query, params)
+            else:
+                cur.execute(query)      # sans tuple vide : les % restent intacts
             rows = cur.fetchall()
             if not rows:
                 return pd.DataFrame()
             colnames = [desc[0] for desc in cur.description]
             return pd.DataFrame(rows, columns=colnames)
     except Exception as e:
-        conn.rollback()          # <-- indispensable
+        conn.rollback()
         logging.error(f"Erreur get_dataframe_from_query : {e}")
         raise
         
